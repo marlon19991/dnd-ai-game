@@ -206,7 +206,12 @@ export class GameState {
   getImportantMemories(): GameMemory[] {
     return this.memories
       .filter(memory => memory.importance === 'high')
-      .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime())
+      .sort((a, b) => {
+        // Defensive check: ensure timestamps are Date objects
+        const timeA = a.timestamp instanceof Date ? a.timestamp.getTime() : new Date(a.timestamp).getTime();
+        const timeB = b.timestamp instanceof Date ? b.timestamp.getTime() : new Date(b.timestamp).getTime();
+        return timeB - timeA;
+      })
       .slice(0, 10);
   }
 

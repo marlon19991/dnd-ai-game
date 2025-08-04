@@ -16,10 +16,10 @@ export default function Home() {
   } = useGameStore();
 
   useEffect(() => {
-    if (!gameId) {
+    if (!gameId && !isLoading) {
       createGame();
     }
-  }, [gameId, createGame]);
+  }, [gameId, createGame, isLoading]);
 
   const handleStartNewGame = async () => {
     clearError();
@@ -30,8 +30,17 @@ export default function Home() {
     return (
       <div className="min-h-screen bg-slate-900 flex items-center justify-center">
         <div className="text-center">
-          <div className="animate-spin text-6xl mb-4">⚔️</div>
-          <p className="text-white text-xl">Initializing your adventure...</p>
+          <div className="animate-spin text-6xl mb-4">🎲</div>
+          <p className="text-amber-400 text-xl mb-2">Inicializando tu aventura...</p>
+          <p className="text-slate-400 text-sm">Creando el mundo y preparando tu historia</p>
+          <div className="mt-6">
+            <button
+              onClick={handleStartNewGame}
+              className="px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white text-sm rounded transition-colors"
+            >
+              Reintentar
+            </button>
+          </div>
         </div>
       </div>
     );

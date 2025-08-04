@@ -37,6 +37,15 @@ interface DiceRoll {
   };
 }
 
+interface PendingDiceRoll {
+  type: 'ability' | 'attack' | 'damage' | 'saving_throw';
+  skill?: string;
+  difficulty?: number;
+  forAction: string; // The action that triggered this roll
+}
+
+type GameScreen = 'story' | 'dice' | 'result';
+
 interface GameStore {
   // Game State
   gameId: string | null;
@@ -50,12 +59,12 @@ interface GameStore {
   suggestedActions: string[];
   
   // Dice Rolling
-  pendingDiceRoll: {
-    type: 'ability' | 'attack' | 'damage' | 'saving_throw';
-    skill?: string;
-    difficulty?: number;
-  } | null;
+  pendingDiceRoll: PendingDiceRoll | null;
   lastDiceRoll: DiceRoll | null;
+  
+  // UI Flow
+  currentScreen: GameScreen;
+  pendingAction: string | null;
   
   // Actions
   createGame: () => Promise<void>;
@@ -68,7 +77,7 @@ interface GameStore {
   }) => Promise<void>;
   generateInitialStory: () => Promise<void>;
   executePlayerAction: (action: string, diceRoll?: DiceRoll) => Promise<void>;
-  rollDice: (diceRoll: DiceRoll) => void;
+  setScreen: (screen: GameScreen) => void;
   clearError: () => void;
   reset: () => void;
 }
@@ -85,6 +94,8 @@ export const useGameStore = create<GameStore>()(
     suggestedActions: [],
     pendingDiceRoll: null,
     lastDiceRoll: null,
+    currentScreen: 'story' as GameScreen,
+    pendingAction: null,
 
     // Actions
     createGame: async () => {
@@ -149,12 +160,12 @@ export const useGameStore = create<GameStore>()(
             phase: result.data.gameState.phase,
             location: result.data.gameState.location,
             character: result.data.character
-          },
-          isLoading: false 
+          }
+          // Mantener isLoading: true mientras se genera la historia inicial
         });
         
-        // Generar automáticamente la historia inicial
-        get().generateInitialStory();
+        // Generar historia inicial sin cambiar isLoading
+        await get().generateInitialStory();
       } catch (error) {
         set({ 
           error: error instanceof Error ? error.message : 'Failed to create character',
@@ -164,13 +175,18 @@ export const useGameStore = create<GameStore>()(
     },
 
     generateInitialStory: async () => {
-      const { gameId } = get();
+      const { gameId, isLoading } = get();
       if (!gameId) {
         set({ error: 'No active game found' });
         return;
       }
 
-      set({ isLoading: true, error: null });
+      // Solo cambiar isLoading si no está ya en true
+      if (!isLoading) {
+        set({ isLoading: true, error: null });
+      } else {
+        set({ error: null });
+      }
       
       try {
         const response = await fetch('/api/game/initial-story', {
@@ -185,11 +201,30 @@ export const useGameStore = create<GameStore>()(
           throw new Error(result.error);
         }
         
+        // Ensure character has all required fields
+        const currentCharacter = get().gameState?.character;
+        const responseCharacter = result.data.gameState.character;
+        
+        // Create a properly structured character object
+        const updatedCharacter = {
+          ...currentCharacter,
+          ...responseCharacter,
+          abilities: responseCharacter?.abilities || currentCharacter?.abilities || {
+            strength: '10',
+            dexterity: '10',
+            constitution: '10',
+            intelligence: '10',
+            wisdom: '10',
+            charisma: '10'
+          }
+        };
+        
         set({ 
           gameState: {
             ...get().gameState!,
             phase: result.data.gameState.phase,
-            location: result.data.gameState.location
+            location: result.data.gameState.location,
+            character: updatedCharacter
           },
           currentNarrative: result.data.narrative,
           narrativeHistory: [result.data.narrative],
@@ -206,13 +241,13 @@ export const useGameStore = create<GameStore>()(
     },
 
     executePlayerAction: async (action, diceRoll) => {
-      const { gameId } = get();
+      const { gameId, narrativeHistory } = get();
       if (!gameId) {
         set({ error: 'No active game found' });
         return;
       }
 
-      set({ isLoading: true, error: null });
+      set({ isLoading: true, error: null, lastDiceRoll: diceRoll || null });
       
       try {
         const response = await fetch('/api/game/action', {
@@ -222,9 +257,8 @@ export const useGameStore = create<GameStore>()(
             gameId,
             playerAction: action,
             diceRoll: diceRoll ? {
-              diceType: diceRoll.diceType,
-              count: diceRoll.count,
-              modifier: diceRoll.modifier
+              ...diceRoll,
+              result: diceRoll.result?.total
             } : undefined
           })
         });
@@ -235,21 +269,53 @@ export const useGameStore = create<GameStore>()(
           throw new Error(result.error);
         }
         
-        const { narrativeHistory } = get();
+        const newHistory = [...narrativeHistory];
         
-        set({ 
-          gameState: {
-            phase: result.data.gameState.phase,
-            location: result.data.gameState.location,
-            character: result.data.gameState.character
-          },
-          currentNarrative: result.data.narrative,
-          narrativeHistory: [...narrativeHistory, `Player: ${action}`, result.data.narrative],
-          suggestedActions: result.data.suggestedActions || [],
-          pendingDiceRoll: result.data.requiresDiceRoll || null,
-          lastDiceRoll: null,
-          isLoading: false 
-        });
+        // Handle different flow based on dice requirement
+        if (result.data.requiresDiceRoll) {
+          // Switch to dice screen without updating narrative
+          set({
+            pendingDiceRoll: { ...result.data.requiresDiceRoll, forAction: action },
+            pendingAction: action,
+            currentScreen: 'dice',
+            isLoading: false
+          });
+        } else {
+          // Normal flow - update narrative and stay on story screen
+          if (result.data.narrative) {
+            if (!diceRoll) {
+              newHistory.push(`\n*Player:* ${action}`);
+            }
+            if (diceRoll && diceRoll.result) {
+              newHistory.push(`*Roll:* ${diceRoll.result.total} (${diceRoll.result.notation})`);
+            }
+            newHistory.push(result.data.narrative);
+          }
+
+          set({ 
+            gameState: {
+              phase: result.data.gameState.phase,
+              location: result.data.gameState.location,
+              character: result.data.gameState.character
+            },
+            currentNarrative: result.data.narrative || get().currentNarrative,
+            narrativeHistory: newHistory,
+            suggestedActions: result.data.suggestedActions && result.data.suggestedActions.length > 0 
+              ? result.data.suggestedActions 
+              : [
+                  '💬 Continuar conversación',
+                  '🔍 Examinar detenidamente el medallón', 
+                  '❓ Preguntar sobre las ruinas',
+                  '🎯 Intentar convencer al herrero',
+                  '👀 Observar el taller cuidadosamente'
+                ],
+            pendingDiceRoll: null,
+            pendingAction: null,
+            currentScreen: 'story',
+            lastDiceRoll: diceRoll || null,
+            isLoading: false 
+          });
+        }
       } catch (error) {
         set({ 
           error: error instanceof Error ? error.message : 'Failed to process action',
@@ -258,33 +324,8 @@ export const useGameStore = create<GameStore>()(
       }
     },
 
-    rollDice: (diceRoll) => {
-      // Simulate dice roll on frontend for immediate feedback
-      const sides = {
-        'd4': 4, 'd6': 6, 'd8': 8, 'd10': 10, 
-        'd12': 12, 'd20': 20, 'd100': 100
-      }[diceRoll.diceType];
-      
-      const rolls = Array.from({ length: diceRoll.count }, () => 
-        Math.floor(Math.random() * sides) + 1
-      );
-      
-      const total = rolls.reduce((sum, roll) => sum + roll, 0) + diceRoll.modifier;
-      
-      const result = {
-        total,
-        rolls,
-        notation: `${diceRoll.count}${diceRoll.diceType}${diceRoll.modifier >= 0 ? '+' : ''}${diceRoll.modifier}`
-      };
-      
-      set({ 
-        lastDiceRoll: { 
-          ...diceRoll, 
-          result 
-        }
-      });
-    },
-
+    setScreen: (screen: GameScreen) => set({ currentScreen: screen }),
+    
     clearError: () => set({ error: null }),
     
     reset: () => set({
@@ -296,7 +337,9 @@ export const useGameStore = create<GameStore>()(
       currentNarrative: null,
       suggestedActions: [],
       pendingDiceRoll: null,
-      lastDiceRoll: null
+      lastDiceRoll: null,
+      currentScreen: 'story',
+      pendingAction: null
     })
   }))
 );

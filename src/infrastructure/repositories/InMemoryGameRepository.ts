@@ -20,14 +20,26 @@ interface GameStateSnapshot {
 
 export class InMemoryGameRepository implements IGameRepository {
   private games: Record<string, GameStateSnapshot> = {};
+  public globalStorage?: Record<string, any>; // Injected by singleton
+
+  private getStorage(): Record<string, GameStateSnapshot> {
+    // Use injected global storage if available (for server-side persistence)
+    if (this.globalStorage) {
+      return this.globalStorage;
+    }
+    // Fallback to instance storage
+    return this.games;
+  }
 
   async save(gameState: GameState): Promise<void> {
     const snapshot = this.serializeGameState(gameState);
-    this.games[gameState.gameId] = snapshot;
+    const storage = this.getStorage();
+    storage[gameState.gameId] = snapshot;
   }
 
   async load(gameId: string): Promise<GameState | null> {
-    const snapshot = this.games[gameId];
+    const storage = this.getStorage();
+    const snapshot = storage[gameId];
     
     if (!snapshot) {
       return null;
@@ -37,13 +49,15 @@ export class InMemoryGameRepository implements IGameRepository {
   }
 
   async delete(gameId: string): Promise<void> {
-    delete this.games[gameId];
+    const storage = this.getStorage();
+    delete storage[gameId];
   }
 
   async list(): Promise<GameState[]> {
+    const storage = this.getStorage();
     const gameStates: GameState[] = [];
     
-    for (const snapshot of Object.values(this.games)) {
+    for (const snapshot of Object.values(storage)) {
       const gameState = this.deserializeGameState(snapshot);
       gameStates.push(gameState);
     }
@@ -95,9 +109,16 @@ export class InMemoryGameRepository implements IGameRepository {
       });
     }
 
+    // Fix memory timestamps - convert strings back to Date objects
+    const fixedMemories = snapshot.memories.map(memory => ({
+      ...memory,
+      timestamp: typeof memory.timestamp === 'string' ? new Date(memory.timestamp) : memory.timestamp
+    }));
+
     return GameState.fromSnapshot({
       ...snapshot,
       character,
+      memories: fixedMemories,
       createdAt: new Date(snapshot.createdAt),
       updatedAt: new Date(snapshot.updatedAt)
     });

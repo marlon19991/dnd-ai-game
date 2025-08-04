@@ -41,9 +41,29 @@ export async function POST(request: NextRequest) {
           phase: result.gameState.phase,
           location: result.gameState.location,
           character: result.gameState.playerCharacter ? {
+            id: result.gameState.playerCharacter.characterId,
             name: result.gameState.playerCharacter.characterName,
+            race: result.gameState.playerCharacter.characterRace,
+            class: result.gameState.playerCharacter.characterClass,
+            level: result.gameState.playerCharacter.characterLevel,
             hitPoints: result.gameState.playerCharacter.characterHitPoints.toString(),
-            level: result.gameState.playerCharacter.characterLevel
+            armorClass: result.gameState.playerCharacter.characterArmorClass || 10,
+            abilities: result.gameState.playerCharacter.characterAbilities ? {
+              strength: result.gameState.playerCharacter.characterAbilities.strength?.value?.toString() || '10',
+              dexterity: result.gameState.playerCharacter.characterAbilities.dexterity?.value?.toString() || '10',
+              constitution: result.gameState.playerCharacter.characterAbilities.constitution?.value?.toString() || '10',
+              intelligence: result.gameState.playerCharacter.characterAbilities.intelligence?.value?.toString() || '10',
+              wisdom: result.gameState.playerCharacter.characterAbilities.wisdom?.value?.toString() || '10',
+              charisma: result.gameState.playerCharacter.characterAbilities.charisma?.value?.toString() || '10'
+            } : {
+              strength: '10',
+              dexterity: '10', 
+              constitution: '10',
+              intelligence: '10',
+              wisdom: '10',
+              charisma: '10'
+            },
+            inventory: result.gameState.playerCharacter.characterInventory || []
           } : null
         },
         suggestedActions: result.suggestedActions,

@@ -1,11 +1,11 @@
-import { InMemoryGameRepository } from './InMemoryGameRepository';
+import { ServerGameRepository } from './ServerGameRepository';
 
 // Global singleton instance for server-side game repository
-let gameRepositoryInstance: InMemoryGameRepository | null = null;
+let gameRepositoryInstance: ServerGameRepository | null = null;
 
-export function getGameRepository(): InMemoryGameRepository {
+export function getGameRepository(): ServerGameRepository {
   if (!gameRepositoryInstance) {
-    gameRepositoryInstance = new InMemoryGameRepository();
+    gameRepositoryInstance = new ServerGameRepository();
   }
   return gameRepositoryInstance;
 }
